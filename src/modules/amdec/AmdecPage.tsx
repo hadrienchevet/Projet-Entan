@@ -331,7 +331,7 @@ export function AmdecPage() {
   const knownElements = [...new Set(amdecs.map((e) => e.element.trim()).filter(Boolean))];
 
   return (
-    <div className="page">
+    <div className="page page-wide">
       <div className="page-header">
         <div>
           <h1>AMDEC</h1>
@@ -356,8 +356,12 @@ export function AmdecPage() {
           <button className="btn" onClick={() => setExportOpen(true)} disabled={sorted.length === 0}>
             Exporter PDF
           </button>
-          <button className="btn btn-primary" onClick={() => setCreating(true)}>
-            <IconPlus /> Nouvelle analyse
+          <button
+            className="btn"
+            onClick={() => setCreating(true)}
+            title="Formulaire complet — la saisie rapide se fait directement dans le tableau"
+          >
+            <IconPlus /> Analyse détaillée
           </button>
         </div>
       </div>
@@ -367,15 +371,15 @@ export function AmdecPage() {
       ) : (
       <div className="card table-wrap">
         {(
-          <table className="data amdec-table">
+          <table className={`data amdec-table${sortBy === 'finale' ? ' amdec-grouped' : ''}`}>
             <thead>
               <tr>
-                <th>Élément / fonction</th>
+                <th>{sortBy === 'finale' ? '' : 'Élément / fonction'}</th>
                 <th>Mode de défaillance</th>
                 <th>Cause</th>
-                <th title="Gravité — 1 à 4">G</th>
-                <th title="Occurrence — 1 à 4">O</th>
-                <th title="Détectabilité — 1 à 4">D</th>
+                <th className="cote-cell" title="Gravité — 1 à 4">G</th>
+                <th className="cote-cell" title="Occurrence — 1 à 4">O</th>
+                <th className="cote-cell" title="Détectabilité — 1 à 4">D</th>
                 <th>
                   <button
                     type="button"
@@ -390,7 +394,7 @@ export function AmdecPage() {
                     Criticité {sortBy === 'finale' ? '↓' : '·'}
                   </button>
                 </th>
-                <th title="Cotation réévaluée après actions correctives">Après</th>
+                <th className="cote-cell" title="Cotation réévaluée après actions correctives">Après</th>
                 <th>Actions liées</th>
                 <th />
               </tr>

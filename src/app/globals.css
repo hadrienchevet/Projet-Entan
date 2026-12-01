@@ -631,8 +631,9 @@ textarea { resize: vertical; min-height: 64px; }
 
 .cote-cell { text-align: center; }
 
-.cote-input {
+input.cote-input {
   width: 34px;
+  min-width: 34px;
   padding: 4px 0;
   text-align: center;
   font-size: 13px;
@@ -644,9 +645,9 @@ textarea { resize: vertical; min-height: 64px; }
   border-radius: var(--radius-sm);
   transition: background 0.1s, border-color 0.1s;
 }
-.cote-input::placeholder { color: var(--text-muted); font-weight: 400; }
-.cote-input:hover { background: var(--hover); }
-.cote-input:focus {
+input.cote-input::placeholder { color: var(--text-muted); font-weight: 400; }
+input.cote-input:hover { background: var(--hover); }
+input.cote-input:focus {
   outline: none;
   background: var(--surface);
   border-color: var(--accent);
@@ -655,7 +656,7 @@ textarea { resize: vertical; min-height: 64px; }
 
 /* Les trois cotes « après » tiennent sur une ligne. */
 .cote-after { display: inline-flex; gap: 2px; }
-.cote-after .cote-input { width: 28px; }
+.cote-after input.cote-input { width: 28px; min-width: 28px; }
 
 /* Tri cliquable dans l'en-tête. */
 .th-sort {
@@ -690,6 +691,16 @@ textarea { resize: vertical; min-height: 64px; }
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
+/* Groupé, la colonne « élément » est toujours vide — l'en-tête de groupe porte
+   le nom. La réduire au filet d'arborescence rend 110 px au tableau, qui
+   débordait dès 1200 px de large. */
+.amdec-grouped th:first-child,
+.amdec-grouped td:first-child { width: 34px; min-width: 34px; padding-left: 12px; padding-right: 0; }
+.amdec-grouped .amdec-child > td:first-child::before { left: 19px; }
+
+/* Les cotes n'ont besoin que de leur champ. */
+.amdec-table th.cote-cell, .amdec-table td.cote-cell { padding-left: 4px; padding-right: 4px; }
+
 /* --- AMDEC : arborescence par élément ------------------------------------
    Lecture en dossiers : un élément se déplie et se replie, ses modes de
    défaillance sont ses enfants. */
