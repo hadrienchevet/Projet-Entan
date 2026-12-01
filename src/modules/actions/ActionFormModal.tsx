@@ -4,7 +4,13 @@ import { useState } from 'react';
 import { Modal } from '@/components/Modal';
 import { useProjectAmdecs, useWorkspace } from '@/lib/store';
 import type { Action, ActionInput, ActionStatus, CapaType, Id, Project } from '@/lib/types';
-import { CAPA_TYPE_LABELS, STATUS_LABELS, criticality } from '@/lib/types';
+import { CAPA_TYPE_LABELS, STATUS_LABELS, actionDuration, criticality } from '@/lib/types';
+import {
+  DEFAULT_WORKING_DAYS,
+  addWorkingDays,
+  workingDaysBetween,
+  workingDaysLabel,
+} from '@/lib/date';
 
 interface Props {
   project: Project;
@@ -31,7 +37,11 @@ export function ActionFormModal({ project, action, defaults, rdpId, rdpPhase, on
   const [consultedIds, setConsultedIds] = useState<Id[]>(init.consultedIds ?? []);
   const [informedIds, setInformedIds] = useState<Id[]>(init.informedIds ?? []);
   const [status, setStatus] = useState<ActionStatus>(init.status ?? 'todo');
+  const joursOuvres = project.workingDays?.length ? project.workingDays : DEFAULT_WORKING_DAYS;
   const [startDate, setStartDate] = useState(init.startDate ?? '');
+  const [durationDays, setDurationDays] = useState<string>(
+    init.durationDays ? String(init.durationDays) : '',
+  );
   const [dueDate, setDueDate] = useState(init.dueDate ?? '');
   const [amdecId, setAmdecId] = useState<Id>(init.amdecId ?? '');
   const [notifyEmail, setNotifyEmail] = useState(init.notifyEmail ?? false);
@@ -77,6 +87,7 @@ export function ActionFormModal({ project, action, defaults, rdpId, rdpPhase, on
       informedIds: cleanInformed,
       status,
       startDate: startDate || undefined,
+      durationDays: Number(durationDays) >= 1 ? Number(durationDays) : undefined,
       dueDate: dueDate || undefined,
       amdecId: amdecId || undefined,
       notifyEmail: canEmail ? notifyEmail : false,
@@ -222,12 +233,56 @@ export function ActionFormModal({ project, action, defaults, rdpId, rdpPhase, on
 
         <div className="field">
           <label>Date de début</label>
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => {
+              // Saisir le début redéfinit la durée : c'est l'autre sens de la
+              // même règle — le début est la valeur dérivée par défaut.
+              setStartDate(e.target.value);
+              if (e.target.value && dueDate) {
+                setDurationDays(String(workingDaysBetween(e.target.value, dueDate, joursOuvres)));
+              }
+            }}
+          />
+        </div>
+
+        <div className="field">
+          <label>Durée</label>
+          <input
+            type="number"
+            min={1}
+            max={365}
+            value={durationDays}
+            placeholder={String(actionDuration({ startDate: startDate || undefined, dueDate: dueDate || undefined }, joursOuvres))}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDurationDays(v);
+              // La durée recalcule le DÉBUT depuis l'échéance ; l'échéance est
+              // un engagement, elle ne se déplace jamais toute seule.
+              const n = Number(v);
+              if (n >= 1 && dueDate) setStartDate(addWorkingDays(dueDate, -(n - 1), joursOuvres));
+            }}
+          />
+          {/* Sous le champ et non dans le libellé : un libellé sur deux lignes
+              désaligne le champ voisin dans la grille à deux colonnes. */}
+          <span className="form-hint">Jours ouvrés : {workingDaysLabel(joursOuvres)}</span>
         </div>
 
         <div className="field">
           <label>Échéance</label>
-          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          <input
+            type="date"
+            value={dueDate}
+            onChange={(e) => {
+              // L'échéance bouge : la durée est conservée, le début suit.
+              setDueDate(e.target.value);
+              const n = Number(durationDays);
+              if (n >= 1 && e.target.value) {
+                setStartDate(addWorkingDays(e.target.value, -(n - 1), joursOuvres));
+              }
+            }}
+          />
           {!dueDate && (
             <span className="form-warning">
               Fortement recommandée : sans échéance, l&apos;action n&apos;apparaît pas dans le

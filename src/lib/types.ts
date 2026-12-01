@@ -13,6 +13,7 @@
  */
 
 import type { ToolId } from './tools';
+import { addWorkingDays, workingDaysBetween } from './date';
 
 export type Id = string;
 
@@ -73,6 +74,8 @@ export interface ProjectMeta {
   status: ProjectStatus;
   /** Outils de gestion activés (null = jeu par défaut). */
   tools?: ToolId[] | null;
+  /** Jours ouvrés du projet, numéros ISO (1 = lundi). Null = défaut L-V. */
+  workingDays?: number[] | null;
   /** Phase courante de la démarche RDP (0 = sujet … 6 = standardiser). */
   rdpCurrentPhase: number;
   /** Organisation propriétaire (null = projet solo legacy, cf. fix-14). */
@@ -88,6 +91,8 @@ export interface Project {
   projectType: ProjectType;
   status: ProjectStatus;
   tools?: ToolId[] | null;
+  /** Jours ouvrés du projet, numéros ISO (1 = lundi). Null = défaut L-V. */
+  workingDays?: number[] | null;
   rdpCurrentPhase: number;
   /** Organisation propriétaire (null = projet solo legacy, cf. fix-14). */
   companyId?: string | null;
@@ -119,6 +124,8 @@ export interface Action {
   milestone?: boolean;
   /** Prédécesseurs (fin → début) : l'action ne devrait pas commencer avant leur fin. */
   dependsOnIds?: Id[];
+  /** Durée estimée, en jours OUVRÉS (motif du projet). Absente = dérivée des dates. */
+  durationDays?: number;
   /** Résolution de problème d'origine, si l'action en découle (fix-33). */
   rdpId?: Id;
   /** Phase de la démarche RDP : 5 = mise en œuvre, 6 = standardisation. */
@@ -182,6 +189,31 @@ export function criticalityLevel(score: number): CriticalityLevel {
   return 'low';
 }
 
+/* --- Durée, fin prévue et marge --------------------------------------------
+   La durée est l'ESTIMATION, l'échéance l'ENGAGEMENT, le début l'ANCRAGE.
+   Les trois étaient auparavant écrasés dans deux dates, ce qui obligeait à
+   déplacer l'engagement dès qu'un prédécesseur glissait — et faisait perdre
+   l'information « on avait promis le 10, on vise le 12 ». */
+
+/**
+ * Durée effective d'une action, en jours ouvrés.
+ * Dérivée des deux dates tant qu'elle n'a pas été saisie — c'est ce qui permet
+ * de livrer la colonne sans backfill, et de fonctionner même si la migration
+ * fix-34 n'est pas encore passée.
+ */
+export function actionDuration(a: Pick<Action, 'durationDays' | 'startDate' | 'dueDate'>, days?: number[]): number {
+  if (a.durationDays && a.durationDays > 0) return a.durationDays;
+  if (a.startDate && a.dueDate) return workingDaysBetween(a.startDate, a.dueDate, days);
+  return 1;
+}
+
+/** Début effectif : celui saisi, sinon reculé depuis l'échéance. */
+export function actionStart(a: Pick<Action, 'durationDays' | 'startDate' | 'dueDate'>, days?: number[]): string | undefined {
+  if (a.startDate) return a.startDate;
+  if (!a.dueDate) return undefined;
+  return addWorkingDays(a.dueDate, -(actionDuration(a, days) - 1), days);
+}
+
 export const STATUS_LABELS: Record<ActionStatus, string> = {
   todo: 'À faire',
   in_progress: 'En cours',
@@ -207,6 +239,8 @@ export interface ActionInput {
   title: string;
   description: string;
   responsibleId: Id;
+  /** Durée estimée, en jours ouvrés. */
+  durationDays?: number;
   accountableId?: Id;
   consultedIds: Id[];
   informedIds: Id[];
@@ -280,6 +314,7 @@ export interface ActionRow {
   status: ActionStatus;
   start_date: string | null;
   due_date: string | null;
+  duration_days?: number | null;
   notify_email?: boolean;
   is_milestone?: boolean;
   depends_on_ids?: string[];
@@ -341,6 +376,7 @@ export function actionFromRow(r: ActionRow): Action {
     status: r.status,
     startDate: r.start_date ?? undefined,
     dueDate: r.due_date ?? undefined,
+    durationDays: r.duration_days ?? undefined,
     amdecId: r.amdec_item_id ?? undefined,
     notifyEmail: r.notify_email ?? false,
     milestone: r.is_milestone ?? false,
@@ -364,6 +400,7 @@ export function actionInputToRow(input: Partial<ActionInput>): Record<string, un
   if (input.status !== undefined) row.status = input.status;
   if ('startDate' in input) row.start_date = input.startDate ?? null;
   if ('dueDate' in input) row.due_date = input.dueDate ?? null;
+  if ('durationDays' in input) row.duration_days = input.durationDays ?? null;
   if ('amdecId' in input) row.amdec_item_id = input.amdecId ?? null;
   if (input.notifyEmail !== undefined) row.notify_email = input.notifyEmail;
   if (input.milestone !== undefined) row.is_milestone = input.milestone;

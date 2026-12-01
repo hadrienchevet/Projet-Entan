@@ -159,6 +159,8 @@ interface ProjectMeta {
   projectType: ProjectType;
   status: ProjectStatus;
   tools?: ToolId[] | null;
+  /** Jours ouvrés du projet, numéros ISO (1 = lundi). Null = défaut L-V. */
+  workingDays?: number[] | null;
   rdpCurrentPhase: number;
   /** Organisation propriétaire (null = projet solo legacy, cf. fix-14). */
   companyId?: string | null;
@@ -236,6 +238,8 @@ interface WorkspaceState {
 
   /** Outils de gestion activés pour le projet (palette modulable). */
   setProjectTools: (projectId: Id, tools: ToolId[]) => Promise<void>;
+  /** Jours ouvrés du projet (numéros ISO). Au moins un jour. */
+  setProjectWorkingDays: (projectId: Id, days: number[]) => Promise<void>;
 
   /** Suivi des coûts. */
   costItems: CostItem[];
@@ -407,6 +411,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       projectType: (r.project_type as ProjectType) ?? 'gestion',
       status: (r.status as ProjectStatus) ?? 'active',
       tools: (r.tools as ToolId[] | null) ?? null,
+      workingDays: (r.working_days as number[] | null) ?? null,
       rdpCurrentPhase: (r.rdp_current_phase as number | null) ?? 0,
       companyId: (r.company_id as string | null) ?? null,
       project_members: (r.project_members || []).map(projectMemberFromRow),
@@ -938,13 +943,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         project_type: projectType,
       };
       if (company) row.company_id = company.id;
+      // Hérite du motif du dernier projet créé : éviter de redemander un
+      // réglage que l'utilisateur vient de faire, sans inventer un niveau
+      // « organisation » dont rien ne prouve encore l'utilité.
+      const dernier = [...metas].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (dernier?.workingDays?.length) row.working_days = dernier.workingDays;
 
       const { data, error } = await supabase.from('projects').insert(row).select('id').single();
       if (error) return onError('Création du projet impossible', error.message);
       await fetchProjects();
       setCurrentProject(data.id as Id);
     },
-    [supabase, company, fetchProjects, setCurrentProject],
+    [supabase, company, metas, fetchProjects, setCurrentProject],
   );
 
   const updateProject = useCallback(
@@ -1893,6 +1903,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [supabase],
   );
 
+  const setProjectWorkingDays = useCallback(
+    async (projectId: Id, days: number[]) => {
+      // Au moins un jour : sans cela toute durée serait infinie.
+      const valides = [...new Set(days.filter((d) => d >= 1 && d <= 7))].sort();
+      if (valides.length === 0) return;
+      setMetas((s) => s.map((p) => (p.id === projectId ? { ...p, workingDays: valides } : p)));
+      const { error } = await supabase
+        .from('projects')
+        .update({ working_days: valides })
+        .eq('id', projectId);
+      // Tolérant : si fix-34 n'est pas appliqué, le choix vaut pour la session.
+      if (error) console.warn('[entan] jours ouvrés non persistés :', error.message);
+    },
+    [supabase],
+  );
+
   const addCostItem = useCallback(
     async (projectId: Id, input: CostItemInput) => {
       const id = uid();
@@ -2106,6 +2132,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     dashboardWidgets,
     setDashboardWidgets,
     setProjectTools,
+    setProjectWorkingDays,
     costItems,
     addCostItem,
     updateCostItem,

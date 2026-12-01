@@ -3,8 +3,17 @@
 import { useMemo, useState } from 'react';
 import { memberName, useCurrentProject, useProjectActions, useWorkspace } from '@/lib/store';
 import type { Action, ActionInput, ActionStatus, Id } from '@/lib/types';
-import { STATUS_LABELS } from '@/lib/types';
-import { addDaysISO, diffDays, formatDateLong, isOverdue, todayISO, toISO } from '@/lib/date';
+import { STATUS_LABELS, actionDuration } from '@/lib/types';
+import {
+  DEFAULT_WORKING_DAYS,
+  addDaysISO,
+  addWorkingDays,
+  formatDateLong,
+  isOverdue,
+  todayISO,
+  toISO,
+  workingDaysLabel,
+} from '@/lib/date';
 import { StatusBadge } from '@/components/Badges';
 import { IconPlus } from '@/components/icons';
 import { ActionFormModal } from '@/modules/actions/ActionFormModal';
@@ -19,7 +28,9 @@ import { GanttView } from './GanttView';
 export function PlanningPage() {
   const project = useCurrentProject();
   const actions = useProjectActions(project?.id);
-  const { updateAction } = useWorkspace();
+  const { updateAction, setProjectWorkingDays } = useWorkspace();
+  const [joursOuverts, setJoursOuverts] = useState(false);
+  const joursOuvres = project?.workingDays?.length ? project.workingDays : DEFAULT_WORKING_DAYS;
 
   const [view, setView] = useState<'calendar' | 'gantt' | 'list'>('calendar');
   const [statusFilter, setStatusFilter] = useState<ActionStatus | 'all'>('all');
@@ -62,6 +73,43 @@ export function PlanningPage() {
             Liste
           </button>
         </div>
+        <span className="jours-ouvres">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setJoursOuverts((v) => !v)}
+            aria-expanded={joursOuverts}
+            title="Jours pris en compte dans les durées"
+          >
+            Jours ouvrés · {workingDaysLabel(joursOuvres)}
+          </button>
+          {joursOuverts && (
+            <span className="jours-ouvres-pop">
+              {[1, 2, 3, 4, 5, 6, 7].map((d) => {
+                const actif = joursOuvres.includes(d);
+                /* Le dernier jour coché n'est pas décochable : sans aucun jour
+                   ouvré, toute durée serait infinie. */
+                const dernier = actif && joursOuvres.length === 1;
+                return (
+                  <label key={d} className={dernier ? 'fige' : undefined}>
+                    <input
+                      type="checkbox"
+                      checked={actif}
+                      disabled={dernier}
+                      onChange={() =>
+                        void setProjectWorkingDays(
+                          project.id,
+                          actif ? joursOuvres.filter((x) => x !== d) : [...joursOuvres, d],
+                        )
+                      }
+                    />
+                    {['L', 'M', 'M', 'J', 'V', 'S', 'D'][d - 1]}
+                  </label>
+                );
+              })}
+            </span>
+          )}
+        </span>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as ActionStatus | 'all')}
@@ -115,6 +163,7 @@ export function PlanningPage() {
         <GanttView
           projectId={project.id}
           actions={filtered}
+          workingDays={joursOuvres}
           onSelect={setEditing}
           responsibleName={memberFor}
           onLink={linkActions}
@@ -157,9 +206,8 @@ export function PlanningPage() {
       if (succ.milestone) {
         patch.dueDate = newStart;
       } else {
-        const s = succ.startDate && succ.startDate <= succ.dueDate ? succ.startDate : succ.dueDate;
         patch.startDate = newStart;
-        patch.dueDate = addDaysISO(newStart, diffDays(s, succ.dueDate));
+        patch.dueDate = addWorkingDays(newStart, actionDuration(succ, joursOuvres) - 1, joursOuvres);
       }
     }
     void updateAction(successorId, patch);

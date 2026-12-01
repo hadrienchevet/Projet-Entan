@@ -10,7 +10,8 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import type { Action, Id } from '@/lib/types';
-import { addDaysISO, diffDays, formatDate, isOverdue, isoToDate, todayISO } from '@/lib/date';
+import { actionStart } from '@/lib/types';
+import { DEFAULT_WORKING_DAYS, addDaysISO, diffDays, formatDate, isOverdue, isoToDate, todayISO } from '@/lib/date';
 import { StatusBadge } from '@/components/Badges';
 import { IconCollapse, IconExpand, IconZoomIn, IconZoomOut } from '@/components/icons';
 import { useCursorPresence } from '@/lib/useCursorPresence';
@@ -33,6 +34,8 @@ const ROW_H = 52;
 interface Props {
   projectId: Id;
   actions: Action[];
+  /** Jours ouvrés du projet (numéros ISO) — pilote durées et barres. */
+  workingDays?: number[] | null;
   onSelect: (a: Action) => void;
   responsibleName: (a: Action) => string;
   /** Crée une dépendance : `successorId` ne démarre qu'après la fin de `predecessorId`. */
@@ -48,14 +51,17 @@ interface CursorPayload {
   rowFracY: number;
 }
 
-/** Début de barre : date de début si cohérente, sinon l'échéance (barre d'un jour).
- *  Un jalon est ponctuel : toujours positionné sur son échéance. */
-function barStart(a: Action): string {
+/** Début de barre. Un jalon est ponctuel : toujours sur son échéance.
+ *  Sinon : le début saisi s'il est cohérent, sinon celui que la DURÉE implique
+ *  — c'est ce qui donne une vraie barre à une action qui n'a qu'une échéance. */
+function barStart(a: Action, jours: number[]): string {
   if (a.milestone) return a.dueDate!;
-  return a.startDate && a.startDate <= a.dueDate! ? a.startDate : a.dueDate!;
+  if (a.startDate && a.startDate <= a.dueDate!) return a.startDate;
+  return actionStart(a, jours) ?? a.dueDate!;
 }
 
-export function GanttView({ projectId, actions, onSelect, responsibleName, onLink, onUnlink }: Props) {
+export function GanttView({ projectId, actions, workingDays, onSelect, responsibleName, onLink, onUnlink }: Props) {
+  const jours = workingDays?.length ? workingDays : DEFAULT_WORKING_DAYS;
   const { others: remoteCursors, reportCursor } = useCursorPresence<CursorPayload>(projectId, 'gantt');
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [fullscreen, setFullscreen] = useState(false);
@@ -90,13 +96,14 @@ export function GanttView({ projectId, actions, onSelect, responsibleName, onLin
         .filter((a) => a.dueDate)
         .sort(
           (a, b) =>
-            barStart(a).localeCompare(barStart(b)) || a.dueDate!.localeCompare(b.dueDate!),
+            barStart(a, jours).localeCompare(barStart(b, jours)) ||
+            a.dueDate!.localeCompare(b.dueDate!),
         ),
-    [actions],
+    [actions, jours],
   );
   const undated = actions.filter((a) => !a.dueDate);
 
-  const { start, days } = useMemo(() => computeRange(dated), [dated]);
+  const { start, days } = useMemo(() => computeRange(dated, jours), [dated, jours]);
   const months = useMemo(() => monthSegments(start, days), [start, days]);
 
   /* Zoom initial auto : la plus grande largeur de jour qui fait tenir tout le
@@ -126,8 +133,8 @@ export function GanttView({ projectId, actions, onSelect, responsibleName, onLin
   const geo = useMemo(() => {
     const m = new Map<Id, { startX: number; endX: number; y: number }>();
     dated.forEach((a, i) => {
-      const startIdx = diffDays(start, barStart(a));
-      const span = diffDays(barStart(a), a.dueDate!) + 1;
+      const startIdx = diffDays(start, barStart(a, jours));
+      const span = diffDays(barStart(a, jours), a.dueDate!) + 1;
       const y = i * ROW_H + ROW_H / 2;
       if (a.milestone) {
         const c = startIdx * dayW + dayW / 2;
@@ -137,7 +144,7 @@ export function GanttView({ projectId, actions, onSelect, responsibleName, onLin
       }
     });
     return m;
-  }, [dated, start, dayW]);
+  }, [dated, start, dayW, jours]);
 
   /** Curseur en direct : coordonnées sémantiques (date + action la plus proche), pas des pixels bruts —
    *  chaque viewer les reconvertit avec son propre zoom/filtres via `geo` au rendu. */
@@ -346,7 +353,7 @@ export function GanttView({ projectId, actions, onSelect, responsibleName, onLin
           onMouseMove={handleCursorMove}
         >
           {dated.map((a) => {
-            const s = barStart(a);
+            const s = barStart(a, jours);
             const startIdx = diffDays(start, s);
             const span = diffDays(s, a.dueDate!) + 1;
             const state =
@@ -431,7 +438,7 @@ export function GanttView({ projectId, actions, onSelect, responsibleName, onLin
               const g1 = geo.get(pred.id);
               const g2 = geo.get(succ.id);
               if (!g1 || !g2) return null;
-              const violated = barStart(succ) < pred.dueDate!;
+              const violated = barStart(succ, jours) < pred.dueDate!;
               const d = linkPath({ x: g1.endX + 1, y: g1.y }, { x: g2.startX - 2, y: g2.y });
               return (
                 <g key={`${pred.id}-${succ.id}`} className="gantt-link-g">
@@ -551,11 +558,14 @@ function linkPath(from: { x: number; y: number }, to: { x: number; y: number }):
  * étendue à aujourd'hui s'il est proche, calée sur un lundi et complétée
  * en semaines entières (les week-ends du fond restent alignés).
  */
-function computeRange(dated: Action[]): { start: string; days: number } {
+function computeRange(dated: Action[], jours: number[]): { start: string; days: number } {
   const today = todayISO();
   if (dated.length === 0) return { start: addDaysISO(today, -7), days: 28 };
 
-  let min = dated.reduce((m, a) => (barStart(a) < m ? barStart(a) : m), barStart(dated[0]));
+  let min = dated.reduce(
+    (m, a) => (barStart(a, jours) < m ? barStart(a, jours) : m),
+    barStart(dated[0], jours),
+  );
   let max = dated.reduce((m, a) => (a.dueDate! > m ? a.dueDate! : m), dated[0].dueDate!);
   if (today < min && diffDays(today, min) <= 14) min = today;
   if (today > max && diffDays(max, today) <= 14) max = today;

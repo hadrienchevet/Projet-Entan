@@ -625,6 +625,38 @@ textarea { resize: vertical; min-height: 64px; }
 .list-row .row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row .row-sub { color: var(--text-muted); font-size: 12px; margin-top: 1px; }
 
+/* --- Jours ouvrés du projet ----------------------------------------------
+   Placé dans la barre du planning, pas dans une page de réglages : c'est là
+   que la conséquence est visible — on coche le samedi, les barres bougent. */
+.jours-ouvres { position: relative; display: inline-flex; }
+.jours-ouvres-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  gap: 2px;
+  padding: 7px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-modal);
+}
+.jours-ouvres-pop label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+}
+.jours-ouvres-pop label:hover { background: var(--hover); color: var(--text); }
+.jours-ouvres-pop label.fige { opacity: 0.5; cursor: not-allowed; }
+.jours-ouvres-pop input { width: auto; margin: 0; }
+
 /* --- Plan d'action : échéance et responsable modifiables sur place --------
    Faire glisser une date est le geste le plus fréquent d'un plan d'action ;
    il passait par la modale. Sélecteurs qualifiés par le type d'élément : la
