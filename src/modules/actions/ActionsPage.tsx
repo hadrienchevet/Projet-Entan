@@ -5,16 +5,82 @@ import { useState } from 'react';
 import { memberName, useCurrentProject, useProjectActions, useProjectAmdecs, useWorkspace } from '@/lib/store';
 import type { Action, ActionStatus, Id } from '@/lib/types';
 import { STATUS_LABELS } from '@/lib/types';
-import { formatDate, isOverdue } from '@/lib/date';
+import { addDaysISO, formatDate, isOverdue, todayISO } from '@/lib/date';
+import { dayLabel } from '@/modules/dashboard/widgets/_util';
 import { SourceBadge } from '@/components/Badges';
 import { IconEdit, IconPlus, IconTrash } from '@/components/icons';
 import { ActionFormModal } from './ActionFormModal';
+
+/**
+ * Échéance d'une action : lisible par défaut, modifiable au clic.
+ *
+ * Un champ date toujours visible transforme la colonne en formulaire —
+ * « jj/mm/aaaa » et son icône sur chaque ligne, alors que la plupart des
+ * actions n'ont pas de date. On garde l'affichage calme et on bascule en
+ * saisie au clic : même nombre de clics, tableau lisible.
+ */
+function DueDateCell({
+  action,
+  today,
+  bientot,
+  onChange,
+}: {
+  action: Action;
+  today: string;
+  bientot: string;
+  onChange: (date: string | undefined) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+
+  if (editing) {
+    return (
+      <input
+        type="date"
+        className="date-inline"
+        defaultValue={action.dueDate ?? ''}
+        autoFocus
+        aria-label={`Échéance de ${action.title}`}
+        onBlur={(e) => {
+          const v = e.target.value || undefined;
+          if (v !== action.dueDate) onChange(v);
+          setEditing(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          if (e.key === 'Escape') setEditing(false);
+        }}
+      />
+    );
+  }
+
+  const late = isOverdue(action.dueDate, action.status);
+  const urgent = !!action.dueDate && action.status !== 'done' && action.dueDate <= bientot;
+
+  return (
+    <button
+      type="button"
+      className="due-display"
+      onClick={() => setEditing(true)}
+      title="Modifier l’échéance"
+    >
+      {action.dueDate && action.status !== 'done' && (
+        <span className={`date-chip${late ? ' danger' : urgent ? ' warning' : ''}`}>
+          {dayLabel(action.dueDate, today)}
+        </span>
+      )}
+      <span className={late ? 'danger-text' : undefined}>{formatDate(action.dueDate)}</span>
+    </button>
+  );
+}
 
 export function ActionsPage() {
   const project = useCurrentProject();
   const actions = useProjectActions(project?.id);
   const amdecs = useProjectAmdecs(project?.id);
-  const { setActionStatus, deleteAction } = useWorkspace();
+  const { setActionStatus, updateAction, deleteAction } = useWorkspace();
+  const today = todayISO();
+  /** Seuil d'urgence : au-delà, la pastille reste neutre. */
+  const bientot = addDaysISO(today, 3);
 
   const [editing, setEditing] = useState<Action | null>(null);
   const [creating, setCreating] = useState(false);
@@ -129,7 +195,25 @@ export function ActionsPage() {
                     <div className="cell-title">{a.title}</div>
                     {a.description && <div className="cell-sub">{a.description}</div>}
                   </td>
-                  <td>{memberName(project, a.responsibleId)}</td>
+                  <td>
+                    <select
+                      className="resp-inline"
+                      value={a.responsibleId}
+                      onChange={(e) => void updateAction(a.id, { responsibleId: e.target.value })}
+                      aria-label={`Responsable de ${a.title}`}
+                    >
+                      {/* Membre retiré du projet : on l'affiche au lieu de
+                          basculer silencieusement sur le premier de la liste. */}
+                      {!project.members.some((m) => m.id === a.responsibleId) && (
+                        <option value={a.responsibleId}>{memberName(project, a.responsibleId)}</option>
+                      )}
+                      {project.members.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
                   <td>
                     <select
                       value={a.status}
@@ -145,11 +229,12 @@ export function ActionsPage() {
                     </select>
                   </td>
                   <td>
-                    {isOverdue(a.dueDate, a.status) ? (
-                      <span className="danger-text">{formatDate(a.dueDate)}</span>
-                    ) : (
-                      formatDate(a.dueDate)
-                    )}
+                    <DueDateCell
+                      action={a}
+                      today={today}
+                      bientot={bientot}
+                      onChange={(d) => void updateAction(a.id, { dueDate: d })}
+                    />
                   </td>
                   <td>
                     {a.amdecId ? (

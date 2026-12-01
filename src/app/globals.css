@@ -625,6 +625,55 @@ textarea { resize: vertical; min-height: 64px; }
 .list-row .row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row .row-sub { color: var(--text-muted); font-size: 12px; margin-top: 1px; }
 
+/* --- Plan d'action : échéance et responsable modifiables sur place --------
+   Faire glisser une date est le geste le plus fréquent d'un plan d'action ;
+   il passait par la modale. Sélecteurs qualifiés par le type d'élément : la
+   règle globale `input[type='date']` bat une classe seule. */
+
+.due-display {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  padding: 4px 7px;
+  margin: -4px -7px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+.due-display:hover { background: var(--hover); color: var(--text); }
+.due-display:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+input.date-inline,
+select.resp-inline {
+  width: auto;
+  padding: 4px 7px;
+  font-size: 12.5px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text);
+}
+input.date-inline { min-width: 136px; }
+select.resp-inline { max-width: 160px; }
+
+input.date-inline:hover,
+select.resp-inline:hover { background: var(--hover); }
+
+input.date-inline:focus,
+select.resp-inline:focus {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Sans échéance, le champ ne doit pas crier : il s'efface jusqu'au survol. */
+input.date-inline:not(:focus):invalid,
+input.date-inline[value='']:not(:focus) { color: var(--text-muted); }
+
 /* --- AMDEC : saisie au clavier ------------------------------------------
    Une AMDEC se remplit en session. La cellule EST le champ : un clic
    sélectionne la cote, un chiffre la remplace, Tab passe à la suivante. */
