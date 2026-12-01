@@ -8,6 +8,7 @@ import { addDaysISO, diffDays, formatDateLong, isOverdue, todayISO, toISO } from
 import { StatusBadge } from '@/components/Badges';
 import { IconPlus } from '@/components/icons';
 import { ActionFormModal } from '@/modules/actions/ActionFormModal';
+import { DueDateCell } from '@/components/DueDateCell';
 import { GanttView } from './GanttView';
 
 /**
@@ -87,6 +88,21 @@ export function PlanningPage() {
         </select>
       </div>
 
+      {view === 'calendar' && filtered.every((a) => !a.dueDate) && (
+        /* Le calendrier est la vue par défaut : muet, il laisse l'utilisateur
+           devant une grille vide sans comprendre pourquoi. */
+        <div className="card">
+          <div className="empty">
+            <p>
+              Aucune action n’a d’échéance : le calendrier positionne les actions sur leurs dates, il
+              reste donc vide.
+            </p>
+            <button className="btn btn-primary" onClick={() => setView('list')}>
+              Dater les actions depuis la liste
+            </button>
+          </div>
+        </div>
+      )}
       {view === 'calendar' && (
         <CalendarView
           actions={filtered}
@@ -106,7 +122,12 @@ export function PlanningPage() {
         />
       )}
       {view === 'list' && (
-        <ListView actions={filtered} onSelect={setEditing} responsibleName={memberFor} />
+        <ListView
+          actions={filtered}
+          onSelect={setEditing}
+          responsibleName={memberFor}
+          onDateChange={(id, date) => void updateAction(id, { dueDate: date })}
+        />
       )}
 
       {editing && (
@@ -313,10 +334,12 @@ function ListView({
   actions,
   onSelect,
   responsibleName,
+  onDateChange,
 }: {
   actions: Action[];
   onSelect: (a: Action) => void;
   responsibleName: (a: Action) => string;
+  onDateChange: (id: Id, date: string | undefined) => void;
 }) {
   const dated = actions
     .filter((a) => a.dueDate)
@@ -341,6 +364,7 @@ function ListView({
   }
 
   const today = todayISO();
+  const bientot = addDaysISO(today, 3);
 
   return (
     <div className="card">
@@ -357,6 +381,12 @@ function ListView({
                 <div className="row-sub">{responsibleName(a)}</div>
               </div>
               <StatusBadge status={a.status} dueDate={a.dueDate} />
+              <DueDateCell
+                action={a}
+                today={today}
+                bientot={bientot}
+                onChange={(d) => onDateChange(a.id, d)}
+              />
               <button className="btn btn-ghost btn-sm" onClick={() => onSelect(a)}>
                 Ouvrir
               </button>
@@ -374,6 +404,12 @@ function ListView({
                 <div className="row-sub">{responsibleName(a)}</div>
               </div>
               <StatusBadge status={a.status} dueDate={a.dueDate} />
+              <DueDateCell
+                action={a}
+                today={today}
+                bientot={bientot}
+                onChange={(d) => onDateChange(a.id, d)}
+              />
               <button className="btn btn-ghost btn-sm" onClick={() => onSelect(a)}>
                 Ouvrir
               </button>
